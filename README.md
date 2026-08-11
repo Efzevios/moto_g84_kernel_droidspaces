@@ -1,44 +1,25 @@
-# Moto G84 5G (bangkk) - Droidspaces Kernel Auto-Patcher
+# Moto G84 (Bangkk) Kernel with Droidspaces Support
 
-Este projeto fornece um script automatizado (`auto_update_g84_kernel.sh`) projetado para clonar, corrigir e compilar o Kernel do **Moto G84 5G (bangkk)** rodando LineageOS, com o objetivo principal de adicionar suporte nativo às funcionalidades isoladas exigidas pelo **Droidspaces** (namespaces IPC, PID, etc.).
+This repository contains the necessary scripts and configurations to compile the [SushiKernel](https://github.com/SushiKernel/android_kernel_motorola_bangkk) for the Motorola Moto G84 (bangkk) with support for **LXC Containers / Docker / Droidspaces**.
 
-## O que o script faz?
+It injects all necessary namespaces and cgroups into the kernel while fixing compiler and linker errors (`ld.lld` / `CASS_SCHED`) present in the upstream source when compiling with a modern LLVM/Clang toolchain.
 
-1. **Clonagem e Atualização:** Clona o código-fonte do Kernel (`lineage-23-2` - SushiKernel) e o compilador `proton-clang`. Se já existir, sincroniza as últimas atualizações.
-2. **Ambiente de Compilação Híbrido:** Utiliza o `proton-clang` para o Kernel cruzado (`aarch64`), mas preserva as ferramentas padrão GNU (`gcc/g++`) do sistema Host (Debian) para os binários de apoio do kernel (evitando o famoso erro do `libc.so.6`).
-3. **Injeção de Configurações:** Ativa programaticamente no Kernel as chaves de Namespace necessárias para o Droidspaces (`CONFIG_DEVTMPFS`, `CONFIG_VETH`, `CONFIG_BRIDGE`, `CONFIG_OVERLAY_FS`, etc.).
-4. **Correção de Bugs do Código Fonte (Patching Automático):**
-    - Desativa o **KernelSU** quebrado embutido no código fonte (que exige Linux 5.8+, mas o aparelho roda 5.4).
-    - Força a chave `CONFIG_BUILD_ARM64_DT_OVERLAY` para resolver peculiaridades na compilação de arquivos `.dtbo` da Motorola.
-    - Conserta os erros de caminho relativo (`TRACE_INCLUDE_PATH`) que quebram o compilador Clang no escalonador **WALT** e nos módulos de rede/câmera da Qualcomm (`techpack`).
-    - Resolve os *Linker Errors* ativando o driver de áudio `AW87XXX` nativamente e injetando a flag `CONFIG_SCHED_CASS`.
-5. **Extração do Magisk:** Extrai localmente a ferramenta `magiskboot` diretamente do seu `Magisk.apk` local sem precisar baixar binários externos da internet.
-6. **Empacotamento:** Desmonta a imagem original de boot, injeta o novo Kernel compilado e gera um novo arquivo final `droidspaces_magisk_patched.img`.
+## Contents
+- `auto_update_g84_kernel.sh`: The automated bash script that downloads the kernel, downloads Azure Clang, patches the source code (fixes `CASS`, `TRACE_INCLUDE_PATH` and VDSO errors), injects the required container namespaces via `scripts/config`, compiles it using LLVM, and automatically repacks it into a `boot.img` via Magiskboot (Header v3 compatibility).
+- `kernel.config`: A base working configuration for the Moto G84.
+- `BUG_REPORT.md`: A detailed report of the compilation errors found in the original kernel source and the workarounds applied in the script.
 
-## Como usar
+## Requirements
+- Linux environment (Ubuntu / Arch / etc).
+- An extracted `magisk_patched.img` or `boot.img` from your current ROM.
+- `magiskboot` (The script automatically attempts to extract it from a local `Magisk.apk` if not present).
 
-### Pré-requisitos
-- Um ambiente Linux (Debian/Ubuntu) configurado com as ferramentas básicas de compilação:
-  `sudo apt install git build-essential bc curl bison flex libssl-dev libelf-dev zstd`
-- O arquivo `Magisk.apk` e a imagem de boot original (ex: `magisk_patched.img` ou `boot.img`) nas pastas especificadas dentro do script.
-
-### Executando
-Basta dar permissão de execução e rodar:
-
-```bash
-chmod +x auto_update_g84_kernel.sh
-./auto_update_g84_kernel.sh
-```
-
-Aguarde o processo finalizar. A primeira execução irá baixar o código-fonte completo do Kernel (pode levar alguns minutos). Nas execuções seguintes, o script irá apenas baixar as atualizações incrementais e recompilar.
-
-### Arquivo Final
-Se a compilação for bem-sucedida, você receberá a imagem final pronta para ser aplicada (ex: `droidspaces_magisk_patched.img`). Basta iniciar o celular em modo *bootloader* (Fastboot) e flashar:
-
-```bash
-fastboot flash boot droidspaces_magisk_patched.img
-fastboot reboot
-```
-
-## Créditos
-Projeto criado para automatizar e blindar a compilação de Kernel Customizado no Moto G84, garantindo o funcionamento contínuo do ecossistema de containers **Droidspaces**.
+## How to build
+1. Place your base `magisk_patched.img` (or standard `boot.img`) in the path defined in the script (default: `/home/efzevios/lineageos_moto_g84/magisk_patched.img`).
+2. Run the build script:
+   ```bash
+   chmod +x auto_update_g84_kernel.sh
+   ./auto_update_g84_kernel.sh
+   ```
+3. Once completed, the final patched boot image will be outputted to `/home/efzevios/lineageos_moto_g84/droidspaces_magisk_patched.img`.
+4. Flash it via fastboot or the Magisk App.

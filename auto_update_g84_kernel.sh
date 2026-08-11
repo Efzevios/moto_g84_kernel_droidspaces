@@ -21,11 +21,11 @@ echo "============================================="
 mkdir -p "$WORKDIR"
 cd "$WORKDIR"
 
-# 1. Atualizar ou Baixar Proton Clang
+# 1. Atualizar ou Baixar Azure Clang
 if [ ! -d "$CLANG_DIR" ]; then
-    git clone --depth=1 https://github.com/kdrag0n/proton-clang.git "$CLANG_DIR"
+    git clone --depth=1 https://github.com/Panchajanya1999/azure-clang.git "$CLANG_DIR"
 else
-    echo "Atualizando Proton Clang..."
+    echo "Atualizando Azure Clang..."
     cd "$CLANG_DIR" && git pull && cd ..
 fi
 
@@ -70,6 +70,7 @@ scripts/config --enable CONFIG_IPC_NS
 scripts/config --enable CONFIG_UTS_NS
 scripts/config --enable CONFIG_USER_NS
 scripts/config --enable CONFIG_NET_NS
+scripts/config --enable CONFIG_SYSVIPC
 scripts/config --enable CONFIG_CGROUPS
 scripts/config --enable CONFIG_DEVTMPFS
 scripts/config --enable CONFIG_DEVTMPFS_MOUNT
@@ -84,10 +85,11 @@ scripts/config --disable CONFIG_RKSU
 
 # Forçar componentes faltantes a serem compilados (corrigir linker errors)
 scripts/config --enable CONFIG_SND_SOC_AW87XXX
-scripts/config --enable CONFIG_SCHED_CASS
+scripts/config --disable CONFIG_COMPAT_VDSO
 
 # Aplicar configuração
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+export PATH="$CLANG_DIR/bin:$PATH"
+make ARCH=arm64 CC=clang LD=ld.lld CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
 # Corrigir bug do compilador Clang com caminhos relativos (TRACE_INCLUDE_PATH)
 sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|g' kernel/sched/walt/trace.h
@@ -95,19 +97,27 @@ sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpac
 sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpack/datarmnet/core|g' techpack/datarmnet/core/rmnet_trace.h || true
 sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpack/datarmnet/core|g' techpack/datarmnet/core/wda.h || true
 
+# Corrigir CASS undefined reference
+sed -i 's/new_cpu = cass_best_cpu/new_cpu = prev_cpu; \/\/ cass_best_cpu/g' kernel/sched/walt/qc_vas.c || true
+
 # Compilar in-tree
 echo "Iniciando compilação (isso vai demorar alguns minutos)..."
+export PATH="$CLANG_DIR/bin:$PATH"
 make -j$(nproc) ARCH=arm64 \
-    CC="$CLANG_DIR/bin/clang" \
-    CROSS_COMPILE="$CLANG_DIR/bin/aarch64-linux-gnu-" \
-    CROSS_COMPILE_ARM32="$CLANG_DIR/bin/arm-linux-gnueabi-" \
-    HOSTCC=gcc HOSTCXX=g++
+    CC=clang \
+    LD=ld.lld \
+    AR=llvm-ar \
+    NM=llvm-nm \
+    OBJCOPY=llvm-objcopy \
+    OBJDUMP=llvm-objdump \
+    STRIP=llvm-strip \
+    CROSS_COMPILE="aarch64-linux-gnu-" \
+    CROSS_COMPILE_ARM32="arm-linux-gnueabi-"
 
 COMPILED_KERNEL="$KERNEL_DIR/arch/arm64/boot/Image.gz"
 if [ ! -f "$COMPILED_KERNEL" ]; then
     # Ocasionalmente compila como "Image" sem .gz dependendo do config
-    cat "$KERNEL_DIR/arch/arm64/boot/Image" "$KERNEL_DIR/arch/arm64/boot/dtb.img" > "$KERNEL_DIR/arch/arm64/boot/Image-dtb"
-    COMPILED_KERNEL="$KERNEL_DIR/arch/arm64/boot/Image-dtb"
+    COMPILED_KERNEL="$KERNEL_DIR/arch/arm64/boot/Image"
 fi
 
 if [ ! -f "$COMPILED_KERNEL" ]; then

@@ -1,0 +1,145 @@
+#!/bin/bash
+set -e
+
+# ==========================================
+# Script Contínuo de Compilação do Kernel (Moto G84 / LineageOS)
+# Adiciona suporte ao Droidspaces/Namespaces automaticamente
+# ==========================================
+
+WORKDIR="/home/efzevios/g84_kernel_build"
+KERNEL_DIR="$WORKDIR/android_kernel_motorola_bangkk"
+CLANG_DIR="$WORKDIR/proton-clang"
+MAGISKBOOT_DIR="$WORKDIR/magiskboot"
+
+# Arquivo boot.img base que será injetado com o novo kernel (pode ser o já patcheado com magisk)
+BASE_BOOT_IMG="/home/efzevios/lineageos_moto_g84/magisk_patched.img"
+OUTPUT_BOOT_IMG="/home/efzevios/lineageos_moto_g84/droidspaces_magisk_patched.img"
+
+echo "============================================="
+echo " Atualizando repositórios e ferramentas..."
+echo "============================================="
+mkdir -p "$WORKDIR"
+cd "$WORKDIR"
+
+# 1. Atualizar ou Baixar Proton Clang
+if [ ! -d "$CLANG_DIR" ]; then
+    git clone --depth=1 https://github.com/kdrag0n/proton-clang.git "$CLANG_DIR"
+else
+    echo "Atualizando Proton Clang..."
+    cd "$CLANG_DIR" && git pull && cd ..
+fi
+
+# 2. Atualizar ou Baixar Source do Kernel
+if [ ! -d "$KERNEL_DIR" ]; then
+    git clone --depth=1 -b lineage-23-2 https://github.com/SushiKernel/android_kernel_motorola_bangkk.git "$KERNEL_DIR"
+else
+    echo "Atualizando Código-fonte do Kernel da LineageOS..."
+    cd "$KERNEL_DIR"
+    git fetch origin lineage-23-2
+    git reset --hard origin/lineage-23-2
+    cd ..
+fi
+
+# 3. Extrair o Magiskboot (para injetar o kernel no boot.img)
+if [ ! -x "$MAGISKBOOT_DIR/magiskboot" ]; then
+    mkdir -p "$MAGISKBOOT_DIR"
+    cd "$MAGISKBOOT_DIR"
+    echo "Extraindo magiskboot do Magisk.apk local..."
+    unzip -j /home/efzevios/Magisk.apk "lib/x86_64/libmagiskboot.so" -d .
+    mv libmagiskboot.so magiskboot
+    chmod +x magiskboot
+    cd ..
+fi
+
+echo "============================================="
+echo " Configurando e Compilando o Kernel..."
+echo "============================================="
+cd "$KERNEL_DIR"
+
+# Limpar a árvore (caso tenha dado erro antes)
+make ARCH=arm64 mrproper
+
+# Usar a config base extraída anteriormente (ou o defconfig padrão se preferir)
+cp /home/efzevios/kernel.config .config
+
+# Injetar as configurações obrigatórias para Namespaces/LXC/Docker
+echo "Ativando suporte a Namespaces no Kernel..."
+scripts/config --enable CONFIG_NAMESPACES
+scripts/config --enable CONFIG_PID_NS
+scripts/config --enable CONFIG_IPC_NS
+scripts/config --enable CONFIG_UTS_NS
+scripts/config --enable CONFIG_USER_NS
+scripts/config --enable CONFIG_NET_NS
+scripts/config --enable CONFIG_CGROUPS
+scripts/config --enable CONFIG_DEVTMPFS
+scripts/config --enable CONFIG_DEVTMPFS_MOUNT
+scripts/config --enable CONFIG_VETH
+scripts/config --enable CONFIG_BRIDGE
+scripts/config --enable CONFIG_OVERLAY_FS
+scripts/config --enable CONFIG_BUILD_ARM64_DT_OVERLAY
+
+# Desabilitar KernelSU (o usuário já usa Magisk e o KSU está quebrado na árvore)
+scripts/config --disable CONFIG_KSU
+scripts/config --disable CONFIG_RKSU
+
+# Forçar componentes faltantes a serem compilados (corrigir linker errors)
+scripts/config --enable CONFIG_SND_SOC_AW87XXX
+scripts/config --enable CONFIG_SCHED_CASS
+
+# Aplicar configuração
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+# Corrigir bug do compilador Clang com caminhos relativos (TRACE_INCLUDE_PATH)
+sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|g' kernel/sched/walt/trace.h
+sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpack/datarmnet/core|g' techpack/datarmnet/core/dfc.h || true
+sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpack/datarmnet/core|g' techpack/datarmnet/core/rmnet_trace.h || true
+sed -i 's|#define TRACE_INCLUDE_PATH \.|#define TRACE_INCLUDE_PATH ../../techpack/datarmnet/core|g' techpack/datarmnet/core/wda.h || true
+
+# Compilar in-tree
+echo "Iniciando compilação (isso vai demorar alguns minutos)..."
+make -j$(nproc) ARCH=arm64 \
+    CC="$CLANG_DIR/bin/clang" \
+    CROSS_COMPILE="$CLANG_DIR/bin/aarch64-linux-gnu-" \
+    CROSS_COMPILE_ARM32="$CLANG_DIR/bin/arm-linux-gnueabi-" \
+    HOSTCC=gcc HOSTCXX=g++
+
+COMPILED_KERNEL="$KERNEL_DIR/arch/arm64/boot/Image.gz"
+if [ ! -f "$COMPILED_KERNEL" ]; then
+    # Ocasionalmente compila como "Image" sem .gz dependendo do config
+    cat "$KERNEL_DIR/arch/arm64/boot/Image" "$KERNEL_DIR/arch/arm64/boot/dtb.img" > "$KERNEL_DIR/arch/arm64/boot/Image-dtb"
+    COMPILED_KERNEL="$KERNEL_DIR/arch/arm64/boot/Image-dtb"
+fi
+
+if [ ! -f "$COMPILED_KERNEL" ]; then
+    echo "ERRO: O Kernel não foi compilado com sucesso. Arquivo Image não encontrado."
+    exit 1
+fi
+
+echo "============================================="
+echo " Empacotando o novo Kernel no boot.img..."
+echo "============================================="
+cd "$MAGISKBOOT_DIR"
+
+if [ ! -f "$BASE_BOOT_IMG" ]; then
+    echo "ERRO: O arquivo base $BASE_BOOT_IMG nao foi encontrado."
+    echo "Por favor, coloque seu magisk_patched.img (ou boot.img) no caminho indicado."
+    exit 1
+fi
+
+# Desempacotar boot.img original
+./magiskboot unpack "$BASE_BOOT_IMG"
+
+# Substituir o kernel antigo pelo novo compilado
+cp "$COMPILED_KERNEL" kernel
+
+# Reempacotar
+./magiskboot repack "$BASE_BOOT_IMG" "$OUTPUT_BOOT_IMG"
+
+# Limpeza
+./magiskboot cleanup
+
+echo "============================================="
+echo " SUCESSO! O novo Kernel com suporte ao Droidspaces está pronto!"
+echo " Arquivo final: $OUTPUT_BOOT_IMG"
+echo " Agora basta transferir para o celular e flashar via fastboot ou Magisk."
+echo "============================================="

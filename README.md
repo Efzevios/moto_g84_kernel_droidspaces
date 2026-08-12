@@ -6,7 +6,6 @@ Ele injeta todas as namespaces e cgroups necessários no kernel e corrige erros 
 
 ## Conteúdo
 - `auto_update_g84_kernel.sh`: O script automatizado em bash que baixa o kernel, baixa o Azure Clang, aplica os patches no código-fonte (corrige os erros `CASS`, `TRACE_INCLUDE_PATH` e VDSO), injeta as namespaces de container necessárias via `scripts/config`, compila usando LLVM, e o reempacota automaticamente em um `boot.img` via Magiskboot (compatibilidade com Cabeçalho v3).
-  - **Aviso (Wi-Fi Pentesting):** O script também injeta os drivers para antenas Wi-Fi USB externas da Mediatek (`MT7601U`) e Ralink diretamente no kernel (`=y`) para contornar as validações estritas de ABI e versão de símbolo do Android (`CONFIG_MODVERSIONS`) que bloqueavam o carregamento deles como módulos externos. **Atenção:** Isso quebra o driver proprietário de Wi-Fi interno da Qualcomm. Use este kernel se você planeja usar uma placa Wi-Fi USB externa (para testes de intrusão com `airmon-ng`) e não se importa em perder a capacidade do Wi-Fi interno.
 - `kernel.config`: Uma configuração base funcional para o Moto G84.
 - `BUG_REPORT.md`: Um relatório detalhado dos erros de compilação encontrados no código-fonte original do kernel e os reparos e adaptações (workarounds) aplicados no script.
 

@@ -83,6 +83,19 @@ scripts/config --enable CONFIG_BUILD_ARM64_DT_OVERLAY
 scripts/config --disable CONFIG_KSU
 scripts/config --disable CONFIG_RKSU
 
+# Ativar suporte a Wi-Fi externo embutido no Kernel (Isso quebra o Wi-Fi interno Qualcomm)
+echo "Ativando drivers de Antenas USB Externas..."
+scripts/config --enable CONFIG_CFG80211_WEXT
+scripts/config --enable CONFIG_MAC80211
+scripts/config --enable CONFIG_MAC80211_MESH
+scripts/config --disable CONFIG_MAC80211_RC_MINSTREL_HT
+scripts/config --disable CONFIG_MAC80211_RC_MINSTREL_VHT
+scripts/config --enable CONFIG_WLAN_VENDOR_RALINK
+scripts/config --enable CONFIG_RT2X00
+scripts/config --enable CONFIG_RT2800USB
+scripts/config --enable CONFIG_WLAN_VENDOR_MEDIATEK
+scripts/config --enable CONFIG_MT7601U
+
 # Forçar componentes faltantes a serem compilados (corrigir linker errors)
 scripts/config --enable CONFIG_SND_SOC_AW87XXX
 scripts/config --disable CONFIG_COMPAT_VDSO

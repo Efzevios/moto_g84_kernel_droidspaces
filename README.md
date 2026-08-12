@@ -6,6 +6,7 @@ It injects all necessary namespaces and cgroups into the kernel while fixing com
 
 ## Contents
 - `auto_update_g84_kernel.sh`: The automated bash script that downloads the kernel, downloads Azure Clang, patches the source code (fixes `CASS`, `TRACE_INCLUDE_PATH` and VDSO errors), injects the required container namespaces via `scripts/config`, compiles it using LLVM, and automatically repacks it into a `boot.img` via Magiskboot (Header v3 compatibility).
+  - **Notice (Wi-Fi Pentesting):** The script also injects Mediatek (`MT7601U`) and Ralink external USB Wi-Fi drivers directly into the kernel (`=y`) to bypass Android's strict ABI/Symbol Mismatch (`CONFIG_MODVERSIONS`) checks when attempting to load them as external modules. **Warning:** This breaks the proprietary Qualcomm internal Wi-Fi driver. Use this kernel if you plan to use an external USB Wi-Fi card (like for `airmon-ng` pentesting) and don't mind losing the internal Wi-Fi capability.
 - `kernel.config`: A base working configuration for the Moto G84.
 - `BUG_REPORT.md`: A detailed report of the compilation errors found in the original kernel source and the workarounds applied in the script.
 
